@@ -66,6 +66,15 @@ def load_bkn():
 def shorten(name, max_len=34):
     return name.replace("Kementerian", "Kem.")[:max_len]
 
+def add_crowd_tier(positions):
+    positions = positions.copy()
+    positions["crowd_tier"] = pd.cut(
+        positions["submitted_per_quota"].astype(float),
+        bins=[0, 2, 6, float("inf")],
+        labels=["low", "medium", "high"],
+    )
+    return positions
+
 
 def filter_formations(df, level, majors, formation_type="UMUM", exclude_positions=None):
     result = df[df["group_pendidikan"].str.contains(level, case=False, na=False)]
@@ -153,7 +162,7 @@ def print_agencies(agencies, only_relevant=True):
     print(view.sort_values("submitted_per_quota").to_string())
 
 
-def print_positions(positions, sort_by="salary_max", ascending=False, top=20):
+def print_positions(positions, sort_by="salary_max", ascending=False, top=50):
     view = positions.sort_values(sort_by, ascending=ascending).head(top).copy()
     view["instansi"] = view["instansi"].map(shorten)
     view["nama_jabatan"] = view["nama_jabatan"].str.slice(0, 40)
@@ -226,8 +235,14 @@ def main():
 
     positions = summarize_positions(detail)
     positions = add_competition(positions, agencies)
+    positions = add_crowd_tier(positions)
     positions = filter_salary(positions, salary_max_at_least=7_000_000)
-    print_positions(positions, sort_by="quota", ascending=False)
+    print_positions(
+        positions,
+        sort_by=["crowd_tier", "quota", "salary_max"],
+        ascending=[True, False, False],
+        top=50,
+    )
 
     chart_agencies(agencies).show()
     chart_positions(positions).show()
