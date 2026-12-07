@@ -1,7 +1,9 @@
 import json
-import pandas as pd
 
-PATH_JSON = "./assets/formasi_full.json"
+import pandas as pd
+import plotly.express as px
+
+JSON_PATH = "./assets/formasi_full.json"
 
 KEYWORD_JTEAM = [
     "Jawa Timur", "Jatim", "Surabaya", "Malang", "Sidoarjo", "Gresik", "Mojokerto",
@@ -12,8 +14,8 @@ KEYWORD_JTEAM = [
 ]
 PATTERN = "|".join(KEYWORD_JTEAM)
 
-# Last update: 4 Desember 2026 (IG BKN)
-DATA_BKN = [
+# BKN infographic as of 4 Dec 2026: (agency, applicants, submitted)
+BKN_DATA = [
     ("Kementerian Kehutanan", 97788, 36262),
     ("Kementerian Hukum", 67288, 28817),
     ("Kementerian Hak Asasi Manusia", 51403, 21761),
@@ -38,105 +40,197 @@ DATA_BKN = [
     ("Badan Intelijen Negara", 1963, 154),
 ]
 
-NAMA_BKN_KE_JSON = {
+# name in BKN infographic -> name in the JSON (only the ones that differ)
+BKN_NAME_FIXES = {
     "Kementerian Kependudukan Dan Pembangunan Keluarga/BKKBN":
     "Kementerian Kependudukan Dan Pembangunan Keluarga/Badan Kependudukan Dan Keluarga Berencana Nasional",
 }
 
 
-def muat_data(path):
+# ---------- loading ----------
+
+def load_data(path):
     with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
     return pd.DataFrame(data["data"])
 
 
-def muat_bkn():
-    bkn = pd.DataFrame(DATA_BKN, columns=["instansi", "pelamar", "submit"])
-    bkn["instansi"] = bkn["instansi"].replace(NAMA_BKN_KE_JSON)
+def load_bkn():
+    bkn = pd.DataFrame(BKN_DATA, columns=["instansi", "applicants", "submitted"])
+    bkn["instansi"] = bkn["instansi"].replace(BKN_NAME_FIXES)
     return bkn
 
 
-def saring_formasi(df, jenjang, prodi, jenis_formasi="UMUM", buang_jabatan=None):
-    hasil = df[df["group_pendidikan"].str.contains(jenjang, case=False, na=False)]
-    hasil = hasil[hasil["jenis_formasi"] == jenis_formasi]
+# ---------- filtering and summarizing ----------
 
-    if buang_jabatan:
-        pola = "|".join(buang_jabatan)
-        hasil = hasil[~hasil["nama_jabatan"].str.contains(pola, case=False, na=False)]
-
-    daftar = hasil["nama_pendidikan"].str.split(r"\s*\|\s*", regex=True)
-    cocok = daftar.apply(lambda d: any(p in d for p in prodi))
-    return hasil[cocok]
+def shorten(name, max_len=34):
+    return name.replace("Kementerian", "Kem.")[:max_len]
 
 
-def ringkas_formasi(hasil):
-    return (
-        hasil.groupby(["instansi", "nama_jabatan"])
-        .agg(
-            kuota=("jumlah", "sum"),
-            jml_lokasi=("lokasi_formasi", "nunique"),
-            gaji_min=("penghasilan_min", "min"),
-            gaji_max=("penghasilan_max", "max"),
-        )
-        .reset_index()
-        .sort_values("gaji_max", ascending=False)
-    )
+def filter_formations(df, level, majors, formation_type="UMUM", exclude_positions=None):
+    result = df[df["group_pendidikan"].str.contains(level, case=False, na=False)]
+    result = result[result["jenis_formasi"] == formation_type]
+
+    if exclude_positions:
+        pattern = "|".join(exclude_positions)
+        result = result[~result["nama_jabatan"].str.contains(pattern, case=False, na=False)]
+
+    major_lists = result["nama_pendidikan"].str.split(r"\s*\|\s*", regex=True)
+    matches = major_lists.apply(lambda lst: any(m in lst for m in majors))
+    return result[matches]
 
 
-def tandai_jatim(detail):
+def flag_east_java(detail):
     detail = detail.copy()
-    detail["di_jatim"] = detail["lokasi_formasi"].str.contains(PATTERN, case=False, na=False)
+    detail["in_east_java"] = detail["lokasi_formasi"].str.contains(
+        PATTERN, case=False, na=False
+    )
+    detail["east_java_quota"] = detail["jumlah"].where(detail["in_east_java"], 0)
     return detail
 
 
-def bandingkan_instansi(df, detail, bkn):
-    kuota_total = df.groupby("instansi")["jumlah"].sum().rename("kuota_total")
-    kuota_prodi = detail.groupby("instansi")["jumlah"].sum().rename("kuota_prodi")
-    kuota_jatim = (
-        detail[detail["di_jatim"]].groupby("instansi")["jumlah"].sum().rename("kuota_jatim")
+def summarize_positions(detail):
+    # needs the east_java_quota column, so run flag_east_java first
+    return (
+        detail.groupby(["instansi", "nama_jabatan"])
+        .agg(
+            quota=("jumlah", "sum"),
+            east_java_quota=("east_java_quota", "sum"),
+            location_count=("lokasi_formasi", "nunique"),
+            salary_min=("penghasilan_min", "min"),
+            salary_max=("penghasilan_max", "max"),
+        )
+        .reset_index()
     )
 
-    banding = (
-        bkn.set_index("instansi")
-        .join([kuota_total, kuota_prodi, kuota_jatim])
-        .fillna({"kuota_prodi": 0, "kuota_jatim": 0})
+
+def compare_agencies(df, detail, bkn):
+    total_quota = df.groupby("instansi")["jumlah"].sum().rename("total_quota")
+    major_quota = detail.groupby("instansi")["jumlah"].sum().rename("major_quota")
+    east_java_quota = detail.groupby("instansi")["east_java_quota"].sum().rename("east_java_quota")
+
+    table = (
+        total_quota.to_frame()
+        .join([major_quota, east_java_quota])
+        .join(bkn.set_index("instansi"))
+        .fillna({"major_quota": 0, "east_java_quota": 0})
         .astype(
-            {"pelamar": int, "submit": int, "kuota_total": int,
-             "kuota_prodi": int, "kuota_jatim": int}
+            {
+                "total_quota": int,
+                "major_quota": int,
+                "east_java_quota": int,
+                "applicants": "Int64",
+                "submitted": "Int64",
+            }
         )
     )
-    banding["submit_per_kuota"] = (banding["submit"] / banding["kuota_total"]).round(1)
-    return banding
+    table["submitted_per_quota"] = (table["submitted"] / table["total_quota"]).round(1)
+    return table
 
 
-def tampilkan(banding, hanya_relevan=True):
-    tampil = banding
-    if hanya_relevan:
-        tampil = tampil[tampil["kuota_prodi"] > 0]
+def add_competition(positions, agencies):
+    ratios = agencies[["submitted_per_quota"]].reset_index()
+    return positions.merge(ratios, on="instansi", how="left")
 
-    tampil = tampil[
-        ["submit", "kuota_total", "submit_per_kuota", "kuota_prodi", "kuota_jatim"]
+
+def filter_salary(positions, salary_max_at_least):
+    return positions[positions["salary_max"] >= salary_max_at_least]
+
+
+# ---------- printing ----------
+
+def print_agencies(agencies, only_relevant=True):
+    view = agencies
+    if only_relevant:
+        view = view[view["major_quota"] > 0]
+
+    view = view[
+        ["submitted", "total_quota", "submitted_per_quota", "major_quota", "east_java_quota"]
     ].copy()
-    tampil.index = tampil.index.str.replace("Kementerian", "Kem.", regex=False).str.slice(0, 34)
-    tampil.index.name = None
+    view.index = view.index.map(shorten)
+    view.index.name = None
 
-    print(tampil.sort_values("submit_per_kuota").to_string())
+    print(view.sort_values("submitted_per_quota").to_string())
 
+
+def print_positions(positions, sort_by="salary_max", ascending=False, top=20):
+    view = positions.sort_values(sort_by, ascending=ascending).head(top).copy()
+    view["instansi"] = view["instansi"].map(shorten)
+    view["nama_jabatan"] = view["nama_jabatan"].str.slice(0, 40)
+    for col in ["salary_min", "salary_max"]:
+        view[col] = (view[col] / 1_000_000).round(1)
+    view = view.rename(
+        columns={"salary_min": "salary_min(IDR mn)", "salary_max": "salary_max(IDR mn)"}
+    )
+    print(view.to_string(index=False))
+
+
+# ---------- charts ----------
+
+def chart_agencies(agencies):
+    data = agencies[
+        (agencies["major_quota"] > 0) & agencies["submitted_per_quota"].notna()
+    ].copy()
+    data = data.astype({"submitted": float, "submitted_per_quota": float})
+    data["name"] = data.index.map(shorten)
+
+    fig = px.scatter(
+        data,
+        x="major_quota",
+        y="submitted_per_quota",
+        text="name",
+        hover_data=["submitted", "total_quota", "east_java_quota"],
+        title="Quota for your major vs. agency crowdedness",
+        labels={
+            "major_quota": "Quota for your major",
+            "submitted_per_quota": "Submitted per seat (agency average)",
+        },
+    )
+    fig.update_traces(textposition="top center")
+    return fig
+
+
+def chart_positions(positions, top=15):
+    data = positions.sort_values("quota", ascending=False).head(top).copy()
+    data["label"] = data["instansi"].map(shorten) + " | " + data["nama_jabatan"].str.slice(0, 30)
+
+    fig = px.bar(
+        data.sort_values("quota"),
+        x="quota",
+        y="label",
+        orientation="h",
+        color="salary_max",
+        title="Largest positions by quota (color = max salary)",
+        labels={"quota": "Quota", "label": "", "salary_max": "Max salary"},
+    )
+    return fig
+
+
+# ---------- main ----------
 
 def main():
-    df = muat_data(PATH_JSON)
-    bkn = muat_bkn()
+    df = load_data(JSON_PATH)
+    bkn = load_bkn()
 
-    detail = saring_formasi(
+    detail = filter_formations(
         df,
-        jenjang="Diploma IV",
-        prodi=["D-IV TEKNIK INFORMATIKA"],
-        buang_jabatan=["Polisi Kehutanan"],
+        level="Diploma IV",
+        majors=["D-IV TEKNIK INFORMATIKA"],
+        exclude_positions=["Polisi Kehutanan"],
     )
-    detail = tandai_jatim(detail)
+    detail = flag_east_java(detail)
 
-    banding = bandingkan_instansi(df, detail, bkn)
-    tampilkan(banding)
+    agencies = compare_agencies(df, detail, bkn)
+    print_agencies(agencies)
+    print()
+
+    positions = summarize_positions(detail)
+    positions = add_competition(positions, agencies)
+    positions = filter_salary(positions, salary_max_at_least=7_000_000)
+    print_positions(positions, sort_by="quota", ascending=False)
+
+    chart_agencies(agencies).show()
+    chart_positions(positions).show()
 
 
 if __name__ == "__main__":
