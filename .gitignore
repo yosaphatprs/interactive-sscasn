@@ -1,0 +1,19 @@
+# Data mentah hasil scraping (besar)
+/assets
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+
+# Rahasia
+.env
+.env.*
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
