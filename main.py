@@ -1,4 +1,5 @@
 import json
+from sys import prefix
 
 import pandas as pd
 import plotly.express as px
@@ -75,6 +76,12 @@ def add_crowd_tier(positions):
     )
     return positions
 
+def add_major_count(detail):
+    detail = detail.copy()
+    detail["major_count"] = (
+        detail["nama_pendidikan"].str.split(r"\s*\|\s*", regex=True).str.len()
+    )
+    return detail
 
 def filter_formations(df, level, majors, formation_type="UMUM", exclude_positions=None):
     result = df[df["group_pendidikan"].str.contains(level, case=False, na=False)]
@@ -108,6 +115,7 @@ def summarize_positions(detail):
             location_count=("lokasi_formasi", "nunique"),
             salary_min=("penghasilan_min", "min"),
             salary_max=("penghasilan_max", "max"),
+            major_count=("major_count", "max"),
         )
         .reset_index()
     )
@@ -227,25 +235,31 @@ def main():
         majors=["D-IV TEKNIK INFORMATIKA"],
         exclude_positions=["Polisi Kehutanan"],
     )
+    detail = add_major_count(detail)
     detail = flag_east_java(detail)
 
     agencies = compare_agencies(df, detail, bkn)
     print_agencies(agencies)
     print()
 
-    positions = summarize_positions(detail)
-    positions = add_competition(positions, agencies)
-    positions = add_crowd_tier(positions)
-    positions = filter_salary(positions, salary_max_at_least=7_000_000)
-    print_positions(
-        positions,
-        sort_by=["crowd_tier", "quota", "salary_max"],
-        ascending=[True, False, False],
-        top=50,
-    )
+    # positions = summarize_positions(detail)
+    # positions = add_competition(positions, agencies)
+    # positions = add_crowd_tier(positions)
+    # positions = filter_salary(positions, salary_max_at_least=7_000_000)
+    # print_positions(
+    #     positions,
+    #     sort_by=["crowd_tier", "quota", "salary_max"],
+    #     ascending=[True, False, False],
+    #     top=50,
+    # )
 
-    chart_agencies(agencies).show()
-    chart_positions(positions).show()
+    # chart_agencies(agencies).show()
+    # chart_positions(positions).show()
+
+    prefix = df["jabatan_kode"].str[:2]
+    print(prefix.value_counts())
+    for p in prefix.unique():
+        print(p, df.loc[prefix == p, "nama_jabatan"].drop_duplicates().head(20).tolist())
 
 
 if __name__ == "__main__":
