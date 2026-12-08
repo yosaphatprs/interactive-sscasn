@@ -1,0 +1,6 @@
+# keep the dashboard local and offline: no usage statistics, no external-IP lookup
+[browser]
+gatherUsageStats = false
+
+[server]
+address = "localhost"

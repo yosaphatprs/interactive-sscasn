@@ -8,4 +8,13 @@ dependencies = [
     "matplotlib>=3.11.2",
     "pandas>=3.1.2",
     "plotly>=7.2.0",
+    "streamlit>=1.68.0",
+]
+
+[project.optional-dependencies]
+# optional: sscasn.perception.suggest_stance / fill_missing_stances (Hugging Face model).
+# Not needed by main.py. Use: uv run --extra sentiment python -m sscasn.perception fill-stances OUT.csv
+sentiment = [
+    "torch>=2.6",
+    "transformers>=4.46",
 ]
