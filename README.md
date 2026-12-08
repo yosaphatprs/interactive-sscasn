@@ -18,6 +18,7 @@ Sidebar inputs default to `main.py`'s settings (Diploma IV, D-IV TEKNIK INFORMAT
 - **Agencies** - `compare_agencies` with perception `n_notes` / `evidence_level` (`share_negative` hidden when evidence is insufficient), the agency chart and the BKN snapshot date.
 - **Salary** - `penghasilan_min` distribution and combinations for chosen agencies, the `CPNS_SALARY_SHARE` warning, estimate assumptions and which salary templates are still empty.
 - **Data quality** - SKB and perception validation warnings, SKB coverage (UNKNOWN counts), sanity check status.
+- **Full CAT snapshot** - the dated, third-party D-IV Teknik Informatika / Umum listing snapshot, with position, agency, location, quota and reported income range.
 
 The JSON is loaded once and cached (`st.cache_data`); the curated CSVs are re-read on every interaction, so edits show up after a rerun. `.streamlit/config.toml` keeps the server on localhost with usage statistics off. The education level filter uses the same substring rule as `filter_formations` ("Diploma IV" also matches "Diploma IV | S-1/Sarjana"; "SLTA" also matches "SLTA Kejuruan"). Exclude terms are comma-separated literal substrings.
 
@@ -37,12 +38,13 @@ The JSON is loaded once and cached (`st.cache_data`); the curated CSVs are re-re
 - `sscasn/checks.py` - `run_sanity_checks` (expected row/position counts), run at startup by `main()`; `check_income_estimate` (synthetic test, standalone run only).
 - `assets/formasi_full.json` - source data (large; not in git).
 - `data/skb_method.csv` - curated SKB test method per agency (see below).
+- `data/full_cat_positions.csv` - 166 full-CAT position/location rows (757 seats) from the D-IV Teknik Informatika / Umum filtered snapshot, checked 2026-12-08; third-party source, not official verification.
 - `data/perception_notes.csv` - curated public-perception notes per agency (header-only template; see below).
 - `data/basic_salary.csv`, `data/performance_allowance.csv`, `data/job_class.csv`, `data/functional_allowance.csv` - salary inputs (header-only templates; see below).
 
 ## SKB method data (`data/skb_method.csv`)
 
-One row per agency, with the SKB (Seleksi Kompetensi Bidang) test method. It is merged onto the positions table as `skb_method` / `skb_additional_tests`. Agencies without a row show `UNKNOWN`.
+One row per agency, with the SKB (Seleksi Kompetensi Bidang) test method. It is merged onto the positions table as `skb_method` / `skb_additional_tests`. Agencies without a row show `UNKNOWN`. After that merge, agency/title pairs present in `data/full_cat_positions.csv` are marked `CAT_REPORTED`; this position-level listing takes precedence over the agency default. For matching non-Guru titles, an agency note explicitly limited to JF Guru tests is not shown as an additional test for that position.
 
 Columns: `instansi,method,additional_tests,source_url,source_type,checked_date,notes`
 

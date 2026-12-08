@@ -13,6 +13,7 @@ from .config import JSON_PATH
 from .filters import filter_formations
 from .loading import load_data
 from .salary import estimate_monthly_income
+from .skb import add_full_cat_listings
 
 EXPECTED_FORMATION_ROWS = 264
 EXPECTED_POSITIONS = 31  # before the salary filter
@@ -56,6 +57,42 @@ def check_jabatan_category_filter():
     assert jp_rows["jabatan_kode"].tolist() == ["JP001"]
 
 
+def check_location_aggregation():
+    """Position summaries retain their distinct formation locations without duplicating quota."""
+    detail = pd.DataFrame({
+        "instansi": ["A", "A", "A"],
+        "nama_jabatan": ["Pranata Komputer", "Pranata Komputer", "Pranata Komputer"],
+        "jumlah": [1, 2, 1],
+        "east_java_quota": [0, 1, 1],
+        "lokasi_formasi": ["Unit B", "Unit A", "Unit A"],
+        "penghasilan_min": [1, 1, 1],
+        "penghasilan_max": [2, 2, 2],
+        "major_count": [1, 1, 1],
+    })
+    position = summarize_positions(detail).iloc[0]
+    assert position["location"] == "Unit A; Unit B", position["location"]
+    assert position["location_count"] == 2, position["location_count"]
+    assert position["quota"] == 4, position["quota"]
+
+
+def check_full_cat_listing_method():
+    """Only positions present in the full-CAT snapshot override the agency method."""
+    positions = pd.DataFrame({
+        "instansi": ["A", "B", "B"],
+        "nama_jabatan": ["Pranata Komputer", "Guru Ahli Pertama", "Perencana Ahli Pertama"],
+        "skb_method": ["UNKNOWN", "CAT_PLUS_OTHER", "CAT_PLUS_OTHER"],
+        "skb_additional_tests": [pd.NA, "JF Guru: teaching practice", "JF Guru: teaching practice"],
+    })
+    full_cat = pd.DataFrame({
+        "instansi": ["A", "B"],
+        "nama_jabatan": ["Pranata Komputer", "Perencana Ahli Pertama"],
+    })
+    result = add_full_cat_listings(positions, full_cat)
+    assert result["skb_method"].tolist() == ["CAT_REPORTED", "CAT_PLUS_OTHER", "CAT_REPORTED"]
+    assert pd.isna(result.loc[2, "skb_additional_tests"])
+    assert result.loc[1, "skb_additional_tests"] == "JF Guru: teaching practice"
+
+
 def check_income_estimate():
     """estimate_monthly_income on synthetic inputs (fake numbers, no CSV files needed)."""
     positions = pd.DataFrame({
@@ -79,6 +116,8 @@ def check_income_estimate():
 
 if __name__ == "__main__":
     check_jabatan_category_filter()
+    check_location_aggregation()
+    check_full_cat_listing_method()
     check_income_estimate()
     run_sanity_checks(load_data(JSON_PATH))
     print(f"OK: {EXPECTED_FORMATION_ROWS} formation rows, {EXPECTED_POSITIONS} positions")

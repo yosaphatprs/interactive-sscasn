@@ -54,3 +54,18 @@ def add_skb_method(positions, skb):
     )
     result["skb_method"] = result["skb_method"].fillna(UNKNOWN_METHOD)
     return result
+
+
+def add_full_cat_listings(positions, full_cat):
+    """Use position-level full-CAT listings without changing unrelated agency methods."""
+    listed = full_cat[["instansi", "nama_jabatan"]].drop_duplicates().copy()
+    listed["full_cat_listed"] = True
+    result = positions.merge(
+        listed, on=["instansi", "nama_jabatan"], how="left", validate="many_to_one"
+    )
+    matched = result["full_cat_listed"].fillna(False)
+    result.loc[matched, "skb_method"] = "CAT_REPORTED"
+    guru_only = result["skb_additional_tests"].str.contains("JF Guru", case=False, na=False)
+    non_guru = ~result["nama_jabatan"].str.contains("Guru", case=False, na=False)
+    result.loc[matched & guru_only & non_guru, "skb_additional_tests"] = pd.NA
+    return result.drop(columns="full_cat_listed")

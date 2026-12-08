@@ -49,6 +49,7 @@ CROWD_TIER_LABELS = ["low", "medium", "high"]
 
 # curated SKB (Seleksi Kompetensi Bidang) test method per agency
 SKB_METHOD_PATH = "./data/skb_method.csv"
+FULL_CAT_POSITIONS_PATH = "./data/full_cat_positions.csv"
 
 # curated salary inputs (header-only templates until filled in; see README)
 BASIC_SALARY_PATH = "./data/basic_salary.csv"

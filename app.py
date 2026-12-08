@@ -8,6 +8,7 @@ import io
 import re
 import warnings
 
+import pandas as pd
 import streamlit as st
 
 from sscasn.analysis import (
@@ -24,6 +25,7 @@ from sscasn.config import (
     BASIC_SALARY_PATH,
     CPNS_SALARY_SHARE,
     CROWD_TIER_LABELS,
+    FULL_CAT_POSITIONS_PATH,
     FUNCTIONAL_ALLOWANCE_PATH,
     JOB_CLASS_PATH,
     JSON_PATH,
@@ -73,6 +75,7 @@ from sscasn.salary import (
 from sscasn.skb import (
     SKB_METHODS,
     UNKNOWN_METHOD,
+    add_full_cat_listings,
     add_skb_method,
     agencies_without_skb_row,
     load_skb_methods,
@@ -115,6 +118,11 @@ SOURCES_CAPTION = (
 @st.cache_data(show_spinner="Loading formation data (70 MB JSON)...")
 def load_formations():
     return load_data(JSON_PATH)
+
+
+@st.cache_data
+def load_full_cat_positions():
+    return pd.read_csv(FULL_CAT_POSITIONS_PATH)
 
 
 @st.cache_data
@@ -223,6 +231,7 @@ def money_column_config(columns):
 
 def positions_view(positions):
     view = positions.drop(columns=[c for c in ESTIMATE_DETAIL_COLUMNS if c in positions.columns])
+    view = place_after(view, "nama_jabatan", ["location"])
     view = place_after(view, "salary_min", ["has_tukin", "estimated_income"])
     return view.sort_values(POSITION_SORT_COLUMNS, ascending=POSITION_SORT_ASCENDING)
 
@@ -271,12 +280,13 @@ def build_agencies(df, detail, perception_summary):
     return add_perception(compare_agencies(df, detail, load_bkn()), perception_summary)
 
 
-def build_positions(detail, agencies, skb, salary_tables, min_salary_max, skb_methods):
+def build_positions(detail, agencies, skb, full_cat, salary_tables, min_salary_max, skb_methods):
     """main.py's positions steps; returns (positions, printed estimate warning)."""
     positions = summarize_positions(detail)
     positions = add_competition(positions, agencies)
     positions = add_crowd_tier(positions)
     positions = add_skb_method(positions, skb)
+    positions = add_full_cat_listings(positions, full_cat)
     if min_salary_max > 0:  # 0 = off (filter_salary would also drop NaN salary_max)
         positions = filter_salary(positions, salary_max_at_least=min_salary_max)
     positions = filter_skb_method(positions, skb_methods)
@@ -401,6 +411,29 @@ def render_positions_tab(detail, positions):
     render_position_detail(detail, positions)
 
 
+def render_full_cat_tab(full_cat):
+    metrics = st.columns(2)
+    metrics[0].metric("Full-CAT listings", f"{len(full_cat):,}")
+    metrics[1].metric("Total quota", f"{int(full_cat['quota'].sum()):,}")
+    source_url = full_cat["source_url"].iloc[0]
+    checked_date = full_cat["checked_date"].iloc[0]
+    st.caption(
+        f"Snapshot for D-IV Teknik Informatika, Umum; checked {checked_date}. "
+        f"Source: [rekrutmencpns.id]({source_url}). This is a third-party listing; "
+        "confirm final details through SSCASN."
+    )
+    view = full_cat.rename(columns={
+        "nama_jabatan": "position",
+        "instansi": "agency",
+        "lokasi_formasi": "location",
+    })
+    columns = ["position", "agency", "location", "quota", "salary_min", "salary_max"]
+    st.dataframe(
+        view[columns], hide_index=True,
+        column_config=money_column_config(columns),
+    )
+
+
 def render_agencies_tab(agencies):
     only_relevant = st.toggle("Only agencies with quota for the chosen majors", value=True)
     view = agencies_view(agencies, only_relevant)
@@ -497,16 +530,16 @@ def main():
         inputs["exclude_positions"], inputs["jabatan_category"],
     )
     agencies = build_agencies(df, detail, curated["perception_summary"])
+    full_cat = load_full_cat_positions()
     positions, estimate_output = build_positions(
-        detail, agencies, curated["skb"], curated["salary_tables"],
+        detail, agencies, curated["skb"], full_cat, curated["salary_tables"],
         inputs["min_salary_max"], inputs["skb_methods"],
     )
     positions = apply_view_filters(
         positions, inputs["crowd_tiers"], inputs["east_java_only"], inputs["tukin_known_only"]
     )
-
     render_metrics(detail, positions)
-    tabs = st.tabs(["Positions", "Agencies", "Salary", "Data quality"])
+    tabs = st.tabs(["Positions", "Agencies", "Salary", "Data quality", "Full CAT snapshot"])
     with tabs[0]:
         render_positions_tab(detail, positions)
     with tabs[1]:
@@ -515,6 +548,8 @@ def main():
         render_salary_tab(df, detail, positions, estimate_output, curated["salary_tables"])
     with tabs[3]:
         render_data_quality_tab(df, positions, curated)
+    with tabs[4]:
+        render_full_cat_tab(full_cat)
 
 
 main()

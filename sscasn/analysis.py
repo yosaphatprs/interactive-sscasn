@@ -31,6 +31,7 @@ def summarize_positions(detail):
             quota=("jumlah", "sum"),
             east_java_quota=("east_java_quota", "sum"),
             location_count=("lokasi_formasi", "nunique"),
+            location=("lokasi_formasi", lambda values: "; ".join(sorted(values.dropna().unique()))),
             salary_min=("penghasilan_min", "min"),
             salary_max=("penghasilan_max", "max"),
             major_count=("major_count", "max"),
